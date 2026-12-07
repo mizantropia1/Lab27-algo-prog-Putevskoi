@@ -3,53 +3,123 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 
-List<int> scores = new List<int> { 80, 90, 70 };
-string numbersJson = JsonSerializer.Serialize(scores);
-Console.WriteLine(numbersJson);
+Console.OutputEncoding = Encoding.UTF8;
 
-JsonSerializerOptions options = new JsonSerializerOptions {
-    WriteIndented = true
-};
+string dataDirectory = "data";
+string path = Path.Combine(dataDirectory, "results.json");
 
-string formattedJson = JsonSerializer.Serialize(scores, options);
-Console.WriteLine(formattedJson);
+try {
+    Directory.CreateDirectory(dataDirectory);
+    Dictionary<string, int> results;
+
+    try {
+        results = LoadResults(path);
+    }
+    catch (FileNotFoundException) {
+        results = new Dictionary<string, int>();
+        Console.WriteLine("Файл журнала отсутствует. Создан новый журнал в памяти");
+    }
+
+    Console.WriteLine($"Загружено участников: {results.Count}");
+    PrintResults(results);
+
+    Console.Write("Имя для добавления или обновления: ");
+    string addName = (Console.ReadLine() ?? "").Trim().ToLowerInvariant();
+    Console.Write("Результат: ");
+    int addScore = ReadScore();
+
+    if (results.ContainsKey(addName)) {
+        results[addName] = addScore;
+        Console.WriteLine("Результат обновлён");
+    } else {
+        results.Add(addName, addScore);
+        Console.WriteLine("Участник добавлен");
+    }
+
+    Console.Write("Имя для удаления: ");
+    string removeName = (Console.ReadLine() ?? "").Trim().ToLowerInvariant();
+
+    if (results.Remove(removeName)) {
+        Console.WriteLine("Участник удалён");
+    } else {
+        Console.WriteLine("Участник не найден");
+    }
+
+    Console.Write("Имя для поиска: ");
+    string findName = (Console.ReadLine() ?? "").Trim().ToLowerInvariant();
+
+    if (results.TryGetValue(findName, out int foundScore)) {
+        Console.WriteLine($"Результат: {foundScore}");
+    } else {
+        Console.WriteLine("Участник не найден");
+    }
+
+    SaveResults(path, results);
+    Dictionary<string, int> restored = LoadResults(path);
+
+    Console.WriteLine();
+    Console.WriteLine(">>> Журнал после чтения из файла <<<");
+    Console.WriteLine($"Количество участников: {restored.Count}");
+    PrintResults(restored);
+    Console.WriteLine($"Журнал сохранён: {Path.GetFullPath(path)}");
+
+    Console.WriteLine();
+    Console.Write("Введите порог limit (0–100) для отбора участников: ");
+    int limit = ReadScore();
+
+    Dictionary<string, int> selected = SelectResults(restored, limit);
+
+    string selectedPath = Path.Combine(dataDirectory, "selected-results.json");
+    SaveResults(selectedPath, selected);
+
+    Console.WriteLine();
+    Console.WriteLine(">>> Отобранные участники (результат не меньше порога) <<<");
+    Console.WriteLine($"Количество: {selected.Count}");
+    PrintResults(selected);
+    Console.WriteLine($"Сохранено: {Path.GetFullPath(selectedPath)}");
+}
+catch (JsonException) {
+    Console.WriteLine("Ошибка JSON: проверьте содержимое журнала");
+}
+catch (InvalidDataException) {
+    Console.WriteLine("Недопустимые данные журнала: проверьте имена и диапазон 0–100");
+}
+catch (FileNotFoundException) {
+    Console.WriteLine("Файл не найден при повторном чтении журнала");
+}
+catch (UnauthorizedAccessException) {
+    Console.WriteLine("Нет доступа к файлу или папке");
+}
+catch (IOException) {
+    Console.WriteLine("Ошибка чтения или записи файла");
+}
 
 
 
-string inputJson = "[80,90,70]";
+void PrintResults(Dictionary<string, int> results) {
+    if (results.Count == 0) {
+        Console.WriteLine("Журнал пуст");
+        return;
+    }
 
-List<int> restoredScores = JsonSerializer.Deserialize<List<int>>(inputJson)
-    ?? throw new JsonException("Ожидается массив чисел, а не null");
-
-Console.WriteLine(restoredScores.Count);
-Console.WriteLine(restoredScores[1]);
-
-
-
-Dictionary<string, int> resultsExample = new Dictionary<string, int>  {
-    { "анна", 80 },
-    { "борис", 90 }
-};
-
-string dictionaryJson = JsonSerializer.Serialize(
-    resultsExample, new JsonSerializerOptions { WriteIndented = true });
-Console.WriteLine(dictionaryJson);
-
-Dictionary<string, int> restoredResults =
-    JsonSerializer.Deserialize<Dictionary<string, int>>(dictionaryJson)
-    ?? throw new JsonException("Ожидается объект результатов");
-
-Console.WriteLine(restoredResults["анна"]);
+    foreach (KeyValuePair<string, int> entry in results) {
+        Console.WriteLine($"{entry.Key}: {entry.Value}");
+    }
+}
 
 
 
-string correctedJson = JsonSerializer.Serialize(resultsExample);
-Console.WriteLine(correctedJson);
+int ReadScore() {
+    while (true) {
+        string input = Console.ReadLine() ?? "";
 
-Dictionary<string, int> checkCorrected =
-    JsonSerializer.Deserialize<Dictionary<string, int>>(correctedJson)
-    ?? throw new JsonException("Ожидается объект результатов");
-Console.WriteLine($"Пар восстановлено: {checkCorrected.Count}");
+        if (int.TryParse(input, out int score) && score >= 0 && score <= 100) {
+            return score;
+        }
+
+        Console.WriteLine("Введите целое число от 0 до 100");
+    }
+}
 
 
 
@@ -84,29 +154,14 @@ Dictionary<string, int> LoadResults(string path) {
 
 
 
-Directory.CreateDirectory("data");
-string examplePath = Path.Combine("data", "example-results.json");
+Dictionary<string, int> SelectResults(Dictionary<string, int> results, int limit) {
+    Dictionary<string, int> selected = new Dictionary<string, int>();
 
-SaveResults(examplePath, resultsExample);
-Dictionary<string, int> reloaded = LoadResults(examplePath);
+    foreach (KeyValuePair<string, int> entry in results) {
+        if (entry.Value >= limit) {
+            selected.Add(entry.Key, entry.Value);
+        }
+    }
 
-Console.WriteLine($"Пар после загрузки: {reloaded.Count}, анна = {reloaded["анна"]}");
-
-
-
-string damagedPath = Path.Combine("data", "damaged-example.json");
-
-Dictionary<string, int> loaded;
-try {
-    loaded = LoadResults(damagedPath);
+    return selected;
 }
-catch (JsonException) {
-    Console.WriteLine("Ошибка JSON: журнал не изменён");
-    return;
-}
-
-SaveResults(damagedPath, loaded);
-Console.WriteLine("Файл перезаписан (этого быть не должно)");
-
-
-
